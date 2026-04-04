@@ -2,13 +2,19 @@ const Transaction = require('../models/Transaction');
 const User = require('../models/User');
 
 // GET /api/transactions
-
+// Access: Viewer, Analyst, Admin
+// Admin   → sees ALL transactions (full control)
+// Analyst → sees ALL transactions (insights/analysis)
+// Viewer  → sees only their OWN transactions (data ownership)
 
 exports.getTransactions = async (req, res) => {
     try {
         const reqQuery = { ...req.query };
 
-        reqQuery.user = req.user.id;
+        // Admin and Analyst see all transactions
+        if (req.user.role === 'Viewer') {
+            reqQuery.user = req.user.id;
+        }
 
         const removeFields = ['select', 'sort', 'page', 'limit'];
         removeFields.forEach(param => delete reqQuery[param]);
@@ -24,6 +30,7 @@ exports.getTransactions = async (req, res) => {
             query = query.select(fields);
         }
 
+        // Sorting
         if (req.query.sort) {
             const sortBy = req.query.sort.split(',').join(' ');
             query = query.sort(sortBy);
@@ -35,11 +42,10 @@ exports.getTransactions = async (req, res) => {
         const page  = parseInt(req.query.page)  || 1;
         const limit = parseInt(req.query.limit) || 10;
         const skip  = (page - 1) * limit;
-
         query = query.skip(skip).limit(limit);
 
-        // Get total count for this user
-        const total = await Transaction.countDocuments({ user: req.user.id });
+        const countFilter = req.user.role === 'Viewer' ? { user: req.user.id } : {};
+        const total = await Transaction.countDocuments(countFilter);
         const transactions = await query;
 
         res.json({
@@ -56,8 +62,10 @@ exports.getTransactions = async (req, res) => {
     }
 };
 
+
 // Get Single Transaction 
 // GET /api/transactions/:id
+
 exports.getTransaction = async (req, res) => {
     try {
         const transaction = await Transaction.findById(req.params.id);
@@ -66,8 +74,8 @@ exports.getTransaction = async (req, res) => {
             return res.status(404).json({ message: 'Transaction not found' });
         }
 
-        // Users can only view their own transaction
-        if (transaction.user.toString() !== req.user.id) {
+        //Viewer can only see their own transaction
+        if (req.user.role === 'Viewer' && transaction.user.toString() !== req.user.id) {
             return res.status(403).json({ message: 'Not allowed to access this transaction' });
         }
 
@@ -78,7 +86,8 @@ exports.getTransaction = async (req, res) => {
     }
 };
 
-// Add Transaction
+
+// Add Transaction 
 // POST /api/transactions
 // Access: Admin only
 
@@ -91,7 +100,6 @@ exports.addTransaction = async (req, res) => {
             return res.status(400).json({ message: 'Amount, type and category are required' });
         }
 
-        // Validate amount is a positive number
         if (isNaN(amount) || Number(amount) <= 0) {
             return res.status(400).json({ message: 'Amount must be a positive number' });
         }
@@ -106,7 +114,6 @@ exports.addTransaction = async (req, res) => {
             return res.status(404).json({ message: 'Target user not found' });
         }
 
-        // Create transaction
         const transaction = await Transaction.create({
             amount:    Number(amount),
             type,
@@ -114,7 +121,7 @@ exports.addTransaction = async (req, res) => {
             notes:     req.body.notes || '',
             date:      req.body.date  || Date.now(),
             user:      targetUserId,      
-            createdBy: req.user.id    
+            createdBy: req.user.id      
         });
 
         res.status(201).json({
@@ -131,7 +138,8 @@ exports.addTransaction = async (req, res) => {
     }
 };
 
-//Update Transaction 
+
+// Update Transaction 
 // PUT /api/transactions/:id
 // Access: Admin only
 exports.updateTransaction = async (req, res) => {
@@ -142,6 +150,7 @@ exports.updateTransaction = async (req, res) => {
             return res.status(404).json({ message: 'Transaction not found' });
         }
 
+        // Whitelist updatable fields — prevent overwriting user or createdBy
         const { amount, type, category, date, notes } = req.body;
         const updateData = {};
         if (amount   !== undefined) updateData.amount   = Number(amount);
@@ -174,7 +183,8 @@ exports.updateTransaction = async (req, res) => {
     }
 };
 
-// Delete Transaction 
+
+//Delete Transaction 
 // DELETE /api/transactions/:id
 // Access: Admin only
 exports.deleteTransaction = async (req, res) => {

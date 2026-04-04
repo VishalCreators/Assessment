@@ -2,21 +2,24 @@ const mongoose = require('mongoose');
 const Transaction = require('../models/Transaction');
 
 // GET /api/dashboard/summary
-// Access: Viewer, Analyst, Admin
-// Viewer sees their own data
 
 exports.getSummary = async (req, res) => {
     try {
         const userId = new mongoose.Types.ObjectId(req.user.id);
 
-        const matchUser = { $match: { user: userId } };
+        const isFullAccess = req.user.role === 'Admin' || req.user.role === 'Analyst';
 
-        // Total income & expense + net balance 
+        const matchStage = isFullAccess
+            ? { $match: {} }                // Admin and Analyst see all data
+            : { $match: { user: userId } }; // Viewer sees only their own data
+
+
+        // Total income & expense + net balance
         const typeStats = await Transaction.aggregate([
-            matchUser,
+            matchStage,
             {
                 $group: {
-                    _id: '$type',
+                    _id:   '$type',
                     total: { $sum: '$amount' }
                 }
             }
@@ -26,12 +29,15 @@ exports.getSummary = async (req, res) => {
         const totalExpenses = typeStats.find(s => s._id === 'expense')?.total || 0;
         const netBalance    = totalIncome - totalExpenses;
 
-        // Category-wise totals 
+        // Category-wise totals (separated by type)
         const categoryWise = await Transaction.aggregate([
-            matchUser,
+            matchStage,
             {
                 $group: {
-                    _id:   '$category',
+                    _id: {
+                        category: '$category',
+                        type:     '$type'
+                    },
                     total: { $sum: '$amount' },
                     count: { $sum: 1 }
                 }
@@ -43,13 +49,12 @@ exports.getSummary = async (req, res) => {
         const sixMonthsAgo = new Date();
         sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
 
+        const monthlyMatchStage = isFullAccess
+            ? { $match: { date: { $gte: sixMonthsAgo } } }
+            : { $match: { user: userId, date: { $gte: sixMonthsAgo } } };
+
         const monthlyTrends = await Transaction.aggregate([
-            {
-                $match: {
-                    user: userId,
-                    date: { $gte: sixMonthsAgo }
-                }
-            },
+            monthlyMatchStage,
             {
                 $group: {
                     _id: {
@@ -64,13 +69,16 @@ exports.getSummary = async (req, res) => {
         ]);
 
         // Recent 5 transactions
-        const recentActivity = await Transaction.find({ user: userId })
+        const recentFilter = isFullAccess ? {} : { user: userId };
+        const recentActivity = await Transaction.find(recentFilter)
             .sort('-date')
             .limit(5)
-            .select('amount type category date notes');
+            .select('amount type category date notes user');
 
-        // Total transaction count 
-        const totalTransactions = await Transaction.countDocuments({ user: userId });
+        // Total transaction count
+        const totalTransactions = await Transaction.countDocuments(
+            isFullAccess ? {} : { user: userId }
+        );
 
         res.json({
             summary: {
