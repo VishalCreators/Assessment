@@ -13,13 +13,10 @@ const { protect, authorize } = require('../middleware/auth');
 router.use(protect);
 router.use(authorize('Admin'));
 
-//  Get all users
 router.get('/', getUsers);
 
-//  Update user
 router.put('/:id', updateUser);
 
-//  Delete user
 router.delete('/:id', deleteUser);
 
 module.exports = router;

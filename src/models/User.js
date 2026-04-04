@@ -4,49 +4,44 @@ const bcrypt = require('bcryptjs');
 const userSchema = new mongoose.Schema({
     name: {
         type: String,
-        required: [true, 'Please add a name'],
+        required: [true, 'Name is required'],
         trim: true
     },
     email: {
         type: String,
-        required: [true, 'Please add an email'],
+        required: [true, 'Email is required'],
         unique: true,
         lowercase: true,
-        match: [
-            /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/,
-            'Please add a valid email',
-        ],
+        trim: true,
+        match: [/^\S+@\S+\.\S+$/, 'Please enter a valid email']
     },
     password: {
         type: String,
-        required: [true, 'Please add a password'],
-        minlength: 6,
-        select: false,
+        required: [true, 'Password is required'],
+        minlength: [6, 'Password must be at least 6 characters'],
+        select: false 
     },
     role: {
         type: String,
-        enum: ['Viewer', 'Analyst', 'Admin'],
-        default: 'Viewer',
+        enum: ['Admin', 'Analyst', 'Viewer'],
+        default: 'Viewer'
     },
     status: {
         type: String,
         enum: ['active', 'inactive'],
-        default: 'active',
+        default: 'active'
     }
 }, {
-    timestamps: true 
+    timestamps: true
 });
-
 
 userSchema.pre('save', async function (next) {
-    if (!this.isModified('password')) return next();  
-
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
+    if (!this.isModified('password')) return next();
+    this.password = await bcrypt.hash(this.password, 10);
+    next();
 });
 
-
-// Compare password
+// Compare entered password with hashed password
 userSchema.methods.matchPassword = async function (enteredPassword) {
     return await bcrypt.compare(enteredPassword, this.password);
 };
